@@ -1,0 +1,6 @@
+{
+  "httpAddress": "127.0.0.1",
+  "httpPort": 8080,
+  "udpPort": 20440,
+  "database": "data/telemetry.sqlite3"
+}
