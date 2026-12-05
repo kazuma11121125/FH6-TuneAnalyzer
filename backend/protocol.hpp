@@ -1,31 +1,45 @@
 #pragma once
+
 #include <nlohmann/json.hpp>
-#include <span>
+
 #include <bit>
-#include <cstdint>
-#include <stdexcept>
 #include <cmath>
-#include <string>
-using J=nlohmann::json;
-inline J decode(std::span<const unsigned char> p){
- if(p.size()!=324) throw std::runtime_error("wrong packet size");
- size_t i=0; J j=J::object();
- auto u=[&](size_t n){uint32_t v=0;for(size_t k=0;k<n;k++)v|=uint32_t(p[i++])<<(8*k);return v;};
- auto f=[&](const std::string& n){float v=std::bit_cast<float>(u(4));j[n]=std::isfinite(v)?J(v):J(nullptr);};
- auto s=[&](const std::string& n){j[n]=std::bit_cast<int32_t>(u(4));};
- s("IsRaceOn");j["TimestampMS"]=u(4);
- for(auto n:{"EngineMaxRpm","EngineIdleRpm","CurrentEngineRpm","AccelerationX","AccelerationY","AccelerationZ","VelocityX","VelocityY","VelocityZ","AngularVelocityX","AngularVelocityY","AngularVelocityZ","Yaw","Pitch","Roll"})f(n);
- for(auto n:{"NormalizedSuspensionTravel","TireSlipRatio","WheelRotationSpeed","WheelOnRumbleStrip","WheelInPuddle","SurfaceRumble","TireSlipAngle","TireCombinedSlip","SuspensionTravelMeters"})
- for(auto w:{"FrontLeft","FrontRight","RearLeft","RearRight"}){
- std::string name=std::string(n)+w;
- if(std::string(n)=="WheelOnRumbleStrip"||std::string(n)=="WheelInPuddle")s(name);else f(name);}
- for(auto n:{"CarOrdinal","CarClass","CarPerformanceIndex","DrivetrainType","NumCylinders"})s(n);
- j["CarGroup"]=u(4);
- for(auto n:{"SmashableVelDiff","SmashableMass","PositionX","PositionY","PositionZ","Speed","Power","Torque"})f(n);
- for(auto w:{"FrontLeft","FrontRight","RearLeft","RearRight"})f(std::string("TireTemp")+w);
- for(auto n:{"Boost","Fuel","DistanceTraveled","BestLap","LastLap","CurrentLap","CurrentRaceTime"})f(n);
- j["LapNumber"]=u(2);
- for(auto n:{"RacePosition","Accel","Brake","Clutch","HandBrake","Gear"})j[n]=u(1);
- for(auto n:{"Steer","NormalizedDrivingLine","NormalizedAIBrakeDifference"})j[n]=std::bit_cast<int8_t>(uint8_t(u(1)));
- if(i!=323)throw std::logic_error("layout mismatch");return j;
+#include <cstdint>
+#include <span>
+#include <stdexcept>
+
+using J = nlohmann::json;
+inline constexpr size_t packetSize = 324;
+
+template<class T>
+T wireValue(std::span<const unsigned char> packet, size_t offset) {
+    uint32_t bits = 0;
+    for (size_t index = 0; index < sizeof(T); ++index)
+        bits |= static_cast<uint32_t>(packet[offset + index]) << (8 * index);
+    if constexpr (sizeof(T) == 4) return std::bit_cast<T>(bits);
+    else if constexpr (sizeof(T) == 2) return std::bit_cast<T>(static_cast<uint16_t>(bits));
+    else return std::bit_cast<T>(static_cast<uint8_t>(bits));
+}
+
+inline uint32_t wireTimestamp(std::span<const unsigned char> packet) {
+    return wireValue<uint32_t>(packet, 4);
+}
+
+inline J decode(std::span<const unsigned char> packet) {
+    if (packet.size() != packetSize) throw std::invalid_argument("wrong FH6 packet size");
+    using U32 = uint32_t;
+    using S32 = int32_t;
+    using U16 = uint16_t;
+    using U8 = uint8_t;
+    using S8 = int8_t;
+    using F32 = float;
+    J result = J::object();
+    const auto add = [&result]<class T>(const char* name, T value) {
+        if constexpr (std::is_floating_point_v<T>) result[name] = std::isfinite(value) ? J(value) : J(nullptr);
+        else result[name] = value;
+    };
+#define FIELD(offset, type, name) add(#name, wireValue<type>(packet, offset));
+#include "protocol.def"
+#undef FIELD
+    return result;
 }
