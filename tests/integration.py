@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import socket
@@ -58,23 +59,29 @@ def run(binary, seconds, rate):
                     assert json.loads(ws.recv(3))["health"]["stale"]
                     session = api("/api/start", {"track": "synthetic", "setup": {"heightFront": "105"}})["id"]
                     count = int(seconds * rate)
-                    baseline = time.monotonic()
-                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
-                        for i in range(count):
-                            elapsed = i / rate
-                            tick = ((2**32 - 200) + round(elapsed * 1000)) % 2**32
-                            delay = baseline + elapsed - time.monotonic()
-                            if delay > 0:
-                                time.sleep(delay)
-                            sender.sendto(packet(elapsed, tick), ("127.0.0.1", udp))
-                        sender.sendto(b"wrong", ("127.0.0.1", udp))
-                        sender.sendto(b"", ("127.0.0.1", udp))
-                    cutoff = time.monotonic() + 5
-                    while True:
-                        state = json.loads(ws.recv(timeout=3))
-                        if state["health"]["received"] >= count + 2 and state["health"]["invalid"] == 2:
-                            break
-                        assert time.monotonic() < cutoff, state
+                    def send_packets():
+                        baseline = time.monotonic()
+                        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+                            for i in range(count):
+                                elapsed = i / rate
+                                tick = ((2**32 - 200) + round(elapsed * 1000)) % 2**32
+                                delay = baseline + elapsed - time.monotonic()
+                                if delay > 0:
+                                    time.sleep(delay)
+                                sender.sendto(packet(elapsed, tick), ("127.0.0.1", udp))
+                            sender.sendto(b"wrong", ("127.0.0.1", udp))
+                            sender.sendto(b"", ("127.0.0.1", udp))
+
+                    with ThreadPoolExecutor(max_workers=1) as workers:
+                        sender = workers.submit(send_packets)
+                        cutoff = time.monotonic() + seconds + 5
+                        while True:
+                            if sender.done():
+                                sender.result()
+                            state = json.loads(ws.recv(timeout=3))
+                            if state["health"]["received"] >= count + 2 and state["health"]["invalid"] == 2:
+                                break
+                            assert time.monotonic() < cutoff, state
                     assert state["recording"] == session and state["health"]["queueDrops"] == 0, state
                     assert state["health"]["clockResets"] == 0 and state["sample"]["TimestampMS"] < 2**31
                     assert api("/api/stop", {}) == {}
