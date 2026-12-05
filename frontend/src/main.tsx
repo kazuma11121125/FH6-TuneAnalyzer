@@ -77,7 +77,7 @@ function App() {
         const state: Live = JSON.parse(event.data)
         setLive(state)
         const sample = state.sample
-        if (sample && sample.Sequence !== lastSequence.current) {
+        if (sample?.IsRaceOn === 1 && sample.Sequence !== lastSequence.current) {
           setTrail(old => latestId(old) === sample.Sequence ? old :
             latestId(old) !== undefined && sample.Sequence < latestId(old)! ? [sample] : [...old.slice(-2399), sample])
           lastSequence.current = sample.Sequence
@@ -113,8 +113,10 @@ function App() {
     return () => controller.abort()
   }, [compareId, id])
 
-  const points = useMemo(() => timeline(samples), [samples])
-  const comparison = useMemo(() => timeline(compareId === id ? samples : compareSamples), [compareId, id, samples, compareSamples])
+  const drivingSamples = useMemo(() => samples.filter(s => s.IsRaceOn === 1), [samples])
+  const points = useMemo(() => timeline(drivingSamples), [drivingSamples])
+  const comparison = useMemo(() => compareId === id ? points :
+    timeline(compareSamples.filter(s => s.IsRaceOn === 1)), [compareId, id, points, compareSamples])
   const pick = (value: number) => { setPlaying(false); setIndex(value) }
   const anchor = useRef(0)
   const current = useRef(index)
@@ -146,7 +148,7 @@ function App() {
 
   const session = sessions.find(s => s.id === id)
   const other = sessions.find(s => s.id === compareId)
-  const liveStatus = !connected ? '未接続' : live?.health.stale !== false ? '受信待機' : 'UDP 受信中'
+  const liveStatus = !connected ? '未接続' : live?.health.stale !== false ? '受信待機' : live.sample?.IsRaceOn !== 1 ? '走行待機' : 'UDP 受信中'
 
   return <div className="app">
     <aside className="sidebar">
@@ -157,7 +159,7 @@ function App() {
     </aside>
     <main>
       <header><div><h1>{pages[page]}</h1>
-        <div className="subtle">{page === 0 ? (live?.sample ? '車両 ID ' + live.sample.CarOrdinal : 'ゲームの Data Out または UDP 送信機を待機中') :
+        <div className="subtle">{page === 0 ? (live?.sample?.IsRaceOn === 1 ? '車両 ID ' + live.sample.CarOrdinal : 'ゲームの Data Out または UDP 送信機を待機中') :
           session ? session.metadata.name || 'セッション ' + session.id : '走行解析ワークスペース'}</div></div>
         <button className={live?.recording ? 'danger' : 'primary'} disabled={!connected || busy} onClick={() => void record()}>
           {live?.recording ? '■ 録画停止' : '● 録画開始'}
@@ -165,7 +167,7 @@ function App() {
       </header>
       {(error || live?.storageError) && <div role="alert" className="error">{error || '保存エラー ' + live?.storageError}
         {error && <button onClick={() => setError('')}>閉じる</button>}</div>}
-      {page === 0 && <Dashboard sample={live?.sample ?? undefined} trail={trail} health={live?.health} />}
+      {page === 0 && <Dashboard sample={live?.sample?.IsRaceOn === 1 ? live.sample : undefined} trail={trail} health={live?.health} />}
       {page === 1 && <Panel title="記録済みセッション" wide>
         <div className="toolbar"><label>検索 <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="車種・コース・設定名" /></label>
           <button onClick={() => void refresh()}>更新</button></div>
@@ -194,7 +196,7 @@ function App() {
       {page === 2 && <Telemetry points={points} index={index} pick={pick} axis={axis} setAxis={setAxis} />}
       {page === 3 && <Comparison points={points} other={comparison} sessions={sessions} compareId={compareId}
         setCompareId={setCompareId} setup={session?.metadata.setup} otherSetup={other?.metadata.setup} />}
-      {page === 4 && <Track samples={id ? samples : trail} index={id ? index : trail.length - 1} onPick={id ? pick : undefined} />}
+      {page === 4 && <Track samples={id ? drivingSamples : trail} index={id ? index : trail.length - 1} onPick={id ? pick : undefined} />}
       {page === 5 && <Suspension points={points} index={index} pick={pick} />}
       {page === 6 && <Powertrain points={points} setup={session?.metadata.setup} />}
       {page === 7 && <SetupForm values={setup} onChange={setSetup} />}
