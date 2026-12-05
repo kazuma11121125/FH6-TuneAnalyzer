@@ -2,6 +2,7 @@
 """Import main's legacy data/<id>/raw.bin and setup.json into a new session."""
 import argparse
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import struct
@@ -17,7 +18,7 @@ def import_recording(source, database):
     for key in ("car", "track", "tune", "drivetrain", "setup"):
         if key in setup:
             metadata[key] = setup[key]
-    with (source / "raw.bin").open("rb") as raw, sqlite3.connect(database) as db:
+    with (source / "raw.bin").open("rb") as raw, closing(sqlite3.connect(database)) as db, db:
         session = db.execute(
             "INSERT INTO sessions(started_ms,status,metadata) VALUES(?,'imported',?)",
             (int(source.name) if source.name.isdecimal() else 0, json.dumps(metadata, ensure_ascii=False)),

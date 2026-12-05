@@ -4,6 +4,7 @@ import argparse
 import csv
 from concurrent.futures import ThreadPoolExecutor
 import json
+from contextlib import closing
 from pathlib import Path
 import socket
 import sqlite3
@@ -102,7 +103,7 @@ def run(binary, seconds, rate):
                         raise AssertionError("invalid id accepted")
                     except HTTPError as error:
                         assert error.code == 400
-                    with sqlite3.connect(database) as db:
+                    with closing(sqlite3.connect(database)) as db:
                         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
                         assert db.execute("SELECT COUNT(*) FROM packets").fetchone()[0] == count + 2
                     for kind in ("csv", "parquet", "raw"):

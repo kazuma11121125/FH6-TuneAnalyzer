@@ -2,6 +2,7 @@
 """Stream a recorded session to CSV, Parquet or a portable raw packet file."""
 import argparse
 import csv
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import struct
@@ -12,7 +13,7 @@ from wire import SCHEMA, decode
 
 def export_database(database, session, output, kind):
     output = Path(output)
-    with sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("SELECT 1 FROM sessions WHERE id=?", (session,)).fetchone() is None:
             raise ValueError(f"Unknown session {session}")
         rows = db.execute(
