@@ -1,0 +1,5 @@
+{
+  "name": "fh6-tune-analyzer",
+  "version-string": "0.1.0",
+  "dependencies": ["boost-asio", "boost-beast", "boost-lockfree", "nlohmann-json", "sqlite3"]
+}
