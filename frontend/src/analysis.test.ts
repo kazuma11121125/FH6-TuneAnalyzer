@@ -56,3 +56,15 @@ test('shift estimator only reports a measured adjacent-gear crossing', () => {
   assert.ok(change.rpm != null && change.rpm >= 5000 && change.rpm <= 5500)
   assert.equal(shiftPoints(curve, [2, 3])[0].rpm, null)
 })
+
+test('single-setting A/B trial suggests retesting the faster measured setting', async () => {
+  const { trialRecommendation } = await import('./setup')
+  const lap = (step: number) => timeline(Array.from({ length: 261 }, (_, i) => sample(i, i * step,
+    { PositionX: i * 2, PositionY: 0, PositionZ: 0, Speed: 50, CarOrdinal: 42 })))
+  const base = { car: '42', track: 'Loop', setup: { pressureFront: '200', heightFront: '105' } }
+  const candidate = { ...base, setup: { ...base.setup, pressureFront: '205' } }
+  const result = trialRecommendation(lap(40), lap(44), base, candidate)
+  assert.match(result?.direction ?? '', /200.*下げる/)
+  assert.equal(trialRecommendation(lap(40), lap(44), base, { ...candidate, track: 'Other' }), null)
+  assert.equal(trialRecommendation(lap(40), lap(44), base, { ...candidate, setup: { pressureFront: '205', heightFront: '106' } }), null)
+})

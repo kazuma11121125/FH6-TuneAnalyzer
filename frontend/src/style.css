@@ -91,3 +91,4 @@ tbody td { font-variant-numeric: tabular-nums; }
   main { padding: .8rem; }
   .chart { height: 245px; }
 }
+.trial { margin-left: .8rem; display: inline-block; }

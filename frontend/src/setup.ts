@@ -1,4 +1,4 @@
-import { axleSlip, corners, durationRate, gravity, wheels, type Point } from './analysis'
+import { axleSlip, corners, durationRate, gravity, matchTrack, sectorDeltas, wheels, type Point } from './analysis'
 
 export const fields = [
   ['pressureFront', '前タイヤ空気圧 (kPa)'], ['pressureRear', '後タイヤ空気圧 (kPa)'],
@@ -147,4 +147,60 @@ function collectEvidence(points: Point[], measure: (s: Point['sample']) => numbe
 
 function intervals(events: ReturnType<typeof collectEvidence>) {
   return events.map(e => e.start.toFixed(1) + '–' + e.end.toFixed(1) + ' 秒').join('、')
+}
+
+const trialFields = {
+  pressureFront: ['空気圧の変更でタイヤ温度・スリップ・応答が変わる可能性', 'タイヤ温度と各輪スリップも確認'],
+  pressureRear: ['空気圧の変更でタイヤ温度・スリップ・応答が変わる可能性', 'タイヤ温度と各輪スリップも確認'],
+  bumpFront: ['縁石通過や制動時の変位応答が変わる可能性', '圧縮側の変位速度と限界付近の時間率も確認'],
+  bumpRear: ['縁石通過や加速時の変位応答が変わる可能性', '圧縮側の変位速度と限界付近の時間率も確認'],
+  reboundFront: ['凹凸後の収束と伸び側の接地が変わる可能性', '伸び側の変位速度と PSD も確認'],
+  reboundRear: ['凹凸後の収束と伸び側の接地が変わる可能性', '伸び側の変位速度と PSD も確認'],
+  diffFrontAccel: ['旋回脱出時の舵の応答と左右輪のスリップが変わる可能性', 'アクセル入力と左右輪の縦スリップも確認'],
+  diffRearAccel: ['旋回脱出時の舵の応答と左右輪のスリップが変わる可能性', 'アクセル入力と左右輪の縦スリップも確認'],
+  diffFrontDecel: ['減速時の安定性やターンインが変わる可能性', '制動中のヨーレートと縦スリップも確認'],
+  diffRearDecel: ['減速時の安定性やターンインが変わる可能性', '制動中のヨーレートと縦スリップも確認'],
+  diffCenter: ['加速中の前後軸のスリップ配分が変わる可能性', '駆動時の前後輪スリップも確認'],
+  aeroFront: ['高速旋回と直線の抵抗特性が変わる可能性', '高速区間の横 G、スリップ、車速も確認'],
+  aeroRear: ['高速旋回と直線の抵抗特性が変わる可能性', '高速区間の横 G、スリップ、車速も確認'],
+} as const
+
+export function trialRecommendation(
+  reference: Point[], drive: Point[], baseline?: Metadata, trial?: Metadata,
+): Recommendation | null {
+  if (!baseline?.car || !baseline.track || baseline.car !== trial?.car || baseline.track !== trial.track ||
+      baseline.drivetrain !== trial.drivetrain ||
+      reference[0]?.sample.CarOrdinal !== drive[0]?.sample.CarOrdinal) return null
+  const changed = fields.filter(([key]) => (baseline.setup?.[key] ?? '') !== (trial.setup?.[key] ?? ''))
+  if (changed.length !== 1 || !(changed[0][0] in trialFields)) return null
+  const [name, label] = changed[0] as [keyof typeof trialFields, string]
+  const baselineValue = baseline.setup?.[name]?.trim()
+  const trialValue = trial.setup?.[name]?.trim()
+  if (!baselineValue || !trialValue || !Number.isFinite(Number(baselineValue)) ||
+      !Number.isFinite(Number(trialValue)) || Number(baselineValue) === Number(trialValue)) return null
+
+  const track = matchTrack(reference, drive)
+  if (track.length < drive.length * .8) return null
+  const sectors = sectorDeltas(track).map(sector => ({
+    ...sector, fraction: (sector.drive - sector.reference) / sector.reference,
+  }))
+  if (sectors.length < 3) return null
+  const slower = sectors.filter(sector => sector.fraction >= .015)
+  const faster = sectors.filter(sector => sector.fraction <= -.015)
+  const consistent = slower.length > faster.length ? slower : faster
+  if (consistent.length < sectors.length * .75 || consistent.length < 3) return null
+  const revert = consistent === slower
+  const preferred = revert ? baselineValue : trialValue
+  const direction = Number(preferred) > Number(revert ? trialValue : baselineValue) ? '上げる' : '下げる'
+  const seconds = consistent.reduce((sum, sector) => sum + sector.drive - sector.reference, 0)
+  return {
+    problem: label + 'だけが異なる記録で、区間タイムが' + (revert ? '悪化' : '改善'),
+    evidence: '位置照合した ' + sectors.length + ' 区間のうち ' + consistent.length +
+      ' 区間で 1.5% 以上同方向に変化。該当区間の合計差 ' + seconds.toFixed(2) + ' 秒',
+    section: consistent.map(s => s.startDistance + '–' + s.endDistance + ' m').join('、'),
+    direction: label + 'を ' + preferred + ' まで' + direction + '条件を再走行',
+    effect: '区間タイム差の再現性を確認。' + trialFields[name][1],
+    tradeoff: trialFields[name][0],
+    confidence: '低（入力、路面、気象条件の差を除去していない観測比較）',
+  }
 }

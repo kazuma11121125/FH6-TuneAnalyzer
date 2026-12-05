@@ -5,7 +5,7 @@ import {
   axleSlip, corners, durationRate, engineCurve, gravity, matchTrack, peak, position,
   sectorDeltas, shiftPoints, sideslip, spectrum, suspensionVelocity, timeline, wheels, wheelLabels, type Point, type Sample,
 } from './analysis'
-import { fields, recommendations, type Metadata, type Setup } from './setup'
+import { fields, recommendations, trialRecommendation, type Metadata, type Setup } from './setup'
 import './style.css'
 
 const Track3D = lazy(() => import('./Track3D'))
@@ -201,7 +201,11 @@ function App() {
       {page === 8 && <Panel title="走行データに基づく変更候補" wide>
         <label>セッション <select value={id} onChange={e => setId(Number(e.target.value))}><option value={0}>選択してください</option>
           {sessions.map(s => <option key={s.id} value={s.id}>{s.metadata.name || '走行 ' + s.id}</option>)}</select></label>
-        <Recommendations points={points} setup={session?.metadata.setup} />
+        <label className="trial">一項目変更した比較セッション <select value={compareId}
+          onChange={e => setCompareId(Number(e.target.value))}><option value={0}>選択なし</option>
+          {sessions.filter(s => s.id !== id).map(s => <option key={s.id} value={s.id}>{s.metadata.name || '走行 ' + s.id}</option>)}</select></label>
+        <Recommendations points={points} metadata={session?.metadata} comparison={comparison}
+          trial={id !== compareId ? other?.metadata : undefined} />
       </Panel>}
       {page === 9 && <div className="grid"><Panel title="接続と保存"><p>既定ポートは UDP 20440、HTTP 8080。変更は起動時に設定ファイルで指定します。</p>
         <p>セッション中の生パケットは SQLite に記録されます。CSV・Parquet・生バイナリの書き出しコマンドは README を参照してください。</p></Panel>
@@ -523,8 +527,14 @@ function SetupForm({ values, onChange }: { values: Metadata; onChange: (values: 
   </Panel>
 }
 
-function Recommendations({ points, setup }: { points: Point[]; setup?: Setup }) {
-  const candidates = useMemo(() => recommendations(points, setup), [points, setup])
+function Recommendations({ points, metadata, comparison, trial }: {
+  points: Point[]; metadata?: Metadata; comparison: Point[]; trial?: Metadata
+}) {
+  const candidates = useMemo(() => {
+    const list = recommendations(points, metadata?.setup)
+    const tested = trialRecommendation(points, comparison, metadata, trial)
+    return tested ? [...list, tested] : list
+  }, [points, metadata, comparison, trial])
   return <>
     <p className="subtle">候補を比較するときは、一項目ずつ変更し、同じコース区間と走行条件で測定してください。</p>
     {candidates.length === 0 && <p>このセッションで提案の根拠となる観測量または登録設定が不足しています。</p>}
